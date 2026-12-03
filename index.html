@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MP3 Converter</title>
+<style>
+  :root {
+    --bg: #fdf8f3; --card: #ffffff; --ink: #2b2230; --muted: #7a6f7f;
+    --accent: #ff6b5b; --accent-ink: #ffffff; --accent-soft: #ffe3df;
+    --ok: #2f9e6e; --ok-soft: #dff4ea; --err: #d6453d; --line: #eadfd6; --off: #e9e2dc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #1c1820; --card: #26212b; --ink: #f4eef6; --muted: #a79dac;
+      --accent: #ff8577; --accent-ink: #1c1820; --accent-soft: #3a2a2c;
+      --ok: #5ccf9a; --ok-soft: #1f3a2e; --err: #ff7b72; --line: #3a3340; --off: #342e38;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; background: var(--bg); color: var(--ink);
+    font: 20px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    display: flex; justify-content: center; align-items: center; padding: 40px 16px;
+  }
+  main {
+    width: 100%; max-width: 520px; background: var(--card); border-radius: 28px;
+    padding: 40px 32px; box-shadow: 0 12px 40px rgba(60, 30, 40, .08);
+  }
+  h1 { font-size: 30px; margin: 0 0 32px; text-align: center; }
+
+  .step { margin-bottom: 28px; }
+  .label { display: flex; align-items: center; gap: 12px; font-weight: 700; margin-bottom: 12px; }
+  .num {
+    width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--accent); color: var(--accent-ink); font-size: 18px; flex: none;
+  }
+  .step.off .num { background: var(--off); color: var(--muted); }
+  .step.off .label { color: var(--muted); }
+  .step.done .num { background: var(--ok); color: #fff; }
+
+  .drop {
+    display: block; border: 3px dashed var(--line); border-radius: 20px;
+    padding: 32px 20px; text-align: center; cursor: pointer;
+    transition: border-color .15s, background .15s;
+  }
+  .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-soft); }
+  .drop .icon { font-size: 40px; line-height: 1; margin-bottom: 8px; }
+  .drop .hint { color: var(--muted); font-size: 17px; }
+  .drop.chosen { border-style: solid; border-color: var(--ok); background: var(--ok-soft); }
+
+  button, .btn {
+    display: block; width: 100%; border: 0; border-radius: 16px; padding: 18px;
+    font: inherit; font-weight: 700; text-align: center; text-decoration: none;
+    cursor: pointer; transition: transform .1s, opacity .15s;
+  }
+  button:active, .btn:active { transform: scale(.98); }
+  .go { background: var(--accent); color: var(--accent-ink); }
+  .get { background: var(--ok); color: #fff; }
+  button:disabled, .btn.disabled { background: var(--off); color: var(--muted); cursor: not-allowed; pointer-events: none; }
+
+  .msg { text-align: center; font-size: 17px; margin-top: 10px; min-height: 1.5em; color: var(--muted); }
+  .msg.err { color: var(--err); }
+  .again { background: none; color: var(--muted); font-weight: 400; font-size: 17px; padding: 8px; text-decoration: underline; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎧 M4A to MP3</h1>
+
+  <!-- Step 1 -->
+  <div class="step" id="s1">
+    <div class="label"><span class="num">1</span>Upload your M4A file</div>
+    <label class="drop" id="drop">
+      <div class="icon" id="dropIcon">📂</div>
+      <div id="dropText"><strong>Drop your file here</strong></div>
+      <div class="hint" id="dropHint">or click to choose it</div>
+      <input type="file" id="picker" accept=".m4a,audio/*" hidden>
+    </label>
+  </div>
+
+  <!-- Step 2 -->
+  <div class="step off" id="s2">
+    <div class="label"><span class="num">2</span>Convert it</div>
+    <button class="go" id="convert" disabled>Convert to MP3</button>
+    <div class="msg" id="msg"></div>
+  </div>
+
+  <!-- Step 3 -->
+  <div class="step off" id="s3">
+    <div class="label"><span class="num">3</span>Download your MP3</div>
+    <a class="btn get disabled" id="download">Download MP3</a>
+    <button class="again" id="again" hidden>Convert another file</button>
+  </div>
+</main>
+
+<script>
+  const $ = id => document.getElementById(id);
+  let file = null;
+
+  // Step 1: choose a file
+  const drop = $('drop');
+  ['dragenter', 'dragover'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', ev => choose(ev.dataTransfer.files[0]));
+  $('picker').addEventListener('change', () => choose($('picker').files[0]));
+
+  function choose(f) {
+    if (!f) return;
+    reset();
+    file = f;
+    drop.classList.add('chosen');
+    $('dropIcon').textContent = '✅';
+    $('dropText').textContent = f.name;
+    $('dropHint').textContent = 'Click to pick a different file';
+    $('s1').classList.add('done');
+    $('s2').classList.remove('off');
+    $('convert').disabled = false;
+  }
+
+  // Step 2: convert
+  $('convert').addEventListener('click', async () => {
+    $('convert').disabled = true;
+    $('convert').textContent = 'Converting… ⏳';
+    $('msg').className = 'msg';
+    $('msg').textContent = '';
+    try {
+      const res = await fetch(`/convert?name=${encodeURIComponent(file.name)}&quality=voice`, { method: 'POST', body: file });
+      if (!res.ok) throw new Error(await res.text());
+      const blob = await res.blob();
+      const link = $('download');
+      link.href = URL.createObjectURL(blob);
+      link.download = file.name.replace(/\.[^.]+$/, '') + '.mp3';
+      link.classList.remove('disabled');
+      link.textContent = `Download ${link.download}`;
+      $('convert').textContent = 'Converted ✅';
+      $('s2').classList.add('done');
+      $('s3').classList.remove('off');
+    } catch (err) {
+      $('convert').disabled = false;
+      $('convert').textContent = 'Convert to MP3';
+      $('msg').className = 'msg err';
+      $('msg').textContent = 'Something went wrong: ' + err.message;
+    }
+  });
+
+  // Step 3: after download, offer another go
+  $('download').addEventListener('click', () => {
+    $('s3').classList.add('done');
+    $('again').hidden = false;
+  });
+  $('again').addEventListener('click', () => { location.reload(); });
+
+  function reset() {
+    $('convert').textContent = 'Convert to MP3';
+    $('msg').textContent = '';
+    $('s2').classList.remove('done');
+    $('s3').classList.add('off');
+    $('s3').classList.remove('done');
+    $('download').classList.add('disabled');
+    $('download').textContent = 'Download MP3';
+    $('again').hidden = true;
+  }
+</script>
+</body>
+</html>
